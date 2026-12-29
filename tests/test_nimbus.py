@@ -115,3 +115,16 @@ class PipelineTests(unittest.TestCase):
             response = self.client.post("/ask", json={"query":"Delivery schedule"})
             self.assertEqual(response.json(), store.REFUSE)
         self.generate.assert_not_called()
+
+    def test_drive_conversion_prefers_native_without_hiding_explicit_docx(self):
+        connector = Local(self.folder)
+        connector.source = "gdrive"
+        (self.folder / "Policy.txt").write_text("Delivery on Tuesday")
+        store.sync(connector)
+        from contextlib import closing
+        with closing(store.connect()) as db, db:
+            db.execute("UPDATE docs SET path='Policy', file_name='Policy'")
+            db.execute("INSERT INTO docs VALUES ('word','Policy.docx','Policy.docx','1','gdrive','indexed')")
+            db.execute("INSERT INTO passages SELECT 'word',page,chunk_text,vector FROM passages")
+        self.assertEqual(store.ask("Delivery", "gdrive")["sources"], ["Policy"])
+        self.assertEqual(store.ask("Delivery", "gdrive", "Policy.docx")["sources"], ["Policy.docx"])

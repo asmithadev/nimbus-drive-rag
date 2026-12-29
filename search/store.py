@@ -95,6 +95,12 @@ def ask(query, source, file_name=None, doc_id=None, *, root=None):
             (source,file_name,file_name,doc_id,doc_id,root,root)).fetchall()
     if not rows:
         return REFUSE
+    # A Drive conversion leaves a DOCX alongside the new native document.
+    # Collapse only identical passages in matching sibling files after filtering.
+    native = {(r[2], r[4]) for r in rows if not r[2].lower().endswith(".docx")}
+    if source == "gdrive":
+        rows = [r for r in rows if not (r[2].lower().endswith(".docx")
+                and (r[2][:-5], r[4]) in native)]
     matrix = np.stack([np.frombuffer(row[-1], dtype="float32") for row in rows])
     index = faiss.IndexFlatIP(matrix.shape[1])
     index.add(matrix)
