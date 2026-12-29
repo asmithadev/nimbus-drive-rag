@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.env*
+*.json
+*.npz
+*.db*
+*.zip
+*.pem
+*.key
+data/
+nimbus_sample_data/
+.DS_Store
