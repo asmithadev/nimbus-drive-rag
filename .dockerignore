@@ -1,0 +1,14 @@
+**
+!requirements.txt
+!api/
+!api/*.py
+!processing/
+!processing/*.py
+!embedding/
+!embedding/*.py
+!connectors/
+!connectors/*.py
+!search/
+!search/*.py
+!web/
+!web/index.html

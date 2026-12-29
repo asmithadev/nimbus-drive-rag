@@ -1,3 +1,4 @@
+import os
 import httpx
 import numpy as np
 
@@ -9,7 +10,7 @@ reply only UNKNOWN. Do not invent rules, numbers or citations."""
 
 
 def call(endpoint, **kwargs):
-    response = httpx.post("http://127.0.0.1:11434/api/" + endpoint, json=kwargs,
+    response = httpx.post(os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/") + "/api/" + endpoint, json=kwargs,
                           timeout=150, trust_env=False)
     response.raise_for_status()
     return response.json()
