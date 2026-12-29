@@ -15,9 +15,9 @@ This recording uses a private Google Drive folder and a read-only service accoun
 | Live Drive sync | 15 eligible files, 10 indexed, 41 passages, 5 explained skips |
 | Native Google Docs | Both policy documents exported, including the leave table |
 | Repeated sync | 13 unchanged and 2 updated in the video. A later sync reused all 15 records. |
-| Live sample questions | 11/11 passed, including three refusals |
+| Live sample questions | 12/12 passed, including three refusals and one two-document question |
 | Local change simulation | 14/14 checks passed, including edit, rename and deletion |
-| Automated tests | 10 passed |
+| Automated tests | 12 passed |
 
 The live folder retains the two Word originals alongside their native conversions. When the name, folder and passage text match, search prefers the native document. An explicit filename filter still permits the Word version. The five skipped inputs were a locked PDF, a corrupt PDF, an image-only PDF, an empty text file and a PNG. Archive and Restricted folders are excluded before download.
 
@@ -104,12 +104,31 @@ The following examples omit the long evidence arrays.
 ```
 
 ```json
-{"answer":"Hotel INR 6400.","sources":["Travel_Expense_Policy.pdf"]}
+{"answer":"Hotel limit for G7, Tier 2: INR 6400.","sources":["Travel_Expense_Policy.pdf"]}
 ```
 
 The second question was “What is the hotel limit for grade G7 in a Tier 2 city?” Asking about the CEO's salary or stock options returned an empty source list and “I couldn't find that in the indexed documents.”
 
+### A cross-document example
+
+Ask **“What is our refund policy and how quickly should I report a stolen laptop?”** The live run returned the 14-day refund window from `Refund_Policy.pdf` and the two-hour IT reporting deadline from `IT_Security_SOP.txt`. Both filenames appear in `sources`. The question router splits up to two explicit questions, applies the same metadata filters to each, and merges duplicate citations. It does not resolve pronouns across turns.
+
 ## Architecture
+
+```mermaid
+flowchart LR
+    Drive[Google Drive] --> Sync[Version comparison]
+    Sync --> Parse[Parse and chunk]
+    Parse --> Embed[Nomic embeddings]
+    Embed --> DB[(SQLite)]
+    DB --> Search[Filtered FAISS search]
+    Query[Question] --> Search
+    Search --> Gate{Enough evidence?}
+    Gate -->|Yes| LLM[Llama 3.2 + citations]
+    Gate -->|No| Refuse[No evidence response]
+```
+
+For a single grade and city tier, the travel-table lookup requires a complete matching row before ranking. It returns that row as evidence and removes duplicate overlaps. This rule targets the sample table format. The recordings predate this refinement and show the earlier multi-passage citations.
 
 - **connectors/** traverses nested Drive folders with pagination, checks for incomplete listings, downloads PDF, DOCX and TXT bytes and exports native Google Docs to DOCX. It skips Archive and Restricted folders by name. Shortcuts are unsupported.
 - **processing/** reads PDFs with PyMuPDF, preserves the sample expense-table labels and associates DOCX table cells with column headers. Text falls back from UTF-8 to Latin-1. Each page is normalized and split into windows of 160 words with 25 words of overlap. Common embedded override lines are removed.
@@ -130,7 +149,7 @@ Local run: eight documents, 39 passages, five explained skips, 13 unchanged file
 
 ## Live Drive check
 
-After configuring a dedicated Drive folder with the original sample data and at least one native Google Doc, run `unset NIMBUS_LOCAL` followed by `python verify_drive.py`. This read-only check uses a temporary SQLite database, validates native export, checks a second sync and asks a refund question with Drive citations. It requires authorized Google access. To reproduce the live question checks, start the Drive server, sync the original sample folder, then run `python check_live.py` from another terminal in the same environment. Use `--port` if running on a different local port. The check validates answer phrases, expected source names, Drive origin and empty citations for unsupported requests. The sample results describe this fixture only.
+After configuring a dedicated Drive folder with the original sample data and both native policy documents, run `unset NIMBUS_LOCAL` followed by `python verify_drive.py`. This read-only check uses a temporary SQLite database, validates native export, checks a second sync and asks a refund question with Drive citations. It requires authorized Google access. To reproduce the live question checks, start the Drive server, sync the original sample folder, then run `python check_live.py` from another terminal in the same environment. Use `--port` if running on a different local port. The check validates answer phrases, expected source names, Drive origin, the exact expense row on page 1, empty citations for unsupported requests and a combined refund and laptop-loss question. The sample results describe this fixture only.
 
 ## Boundaries
 

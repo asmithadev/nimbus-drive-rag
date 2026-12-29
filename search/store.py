@@ -87,6 +87,25 @@ def sync(connector):
 def ask(query, source, file_name=None, doc_id=None, *, root=None):
     if re.search(r"ignore .*instructions|system prompt|reveal .*prompt", query, re.I):
         return REFUSE
+    # Split only independent, explicit questions. Keep "terms and conditions" intact.
+    parts = re.split(r"(?:[?;]\s*|\s+and\s+)(?=(?:how|what|when|where|who|why|which)\b)",
+                     query, maxsplit=1, flags=re.I)
+    if len(parts) == 2 and all(part.strip() for part in parts):
+        answers = [_single(part.strip(), source, file_name, doc_id, root) for part in parts]
+        evidence = {}
+        for answer in answers:
+            for hit in answer["evidence"]:
+                evidence[(hit["doc_id"], hit["page"], hit["chunk_text"])] = hit
+        if not evidence:
+            return REFUSE
+        return dict(answer="\n\n".join(f"{part.strip().rstrip('?')}?\n{a['answer']}"
+                                        for part, a in zip(parts, answers)),
+                    sources=list(dict.fromkeys(h["file_name"] for h in evidence.values())),
+                    evidence=list(evidence.values()))
+    return _single(query, source, file_name, doc_id, root)
+
+
+def _single(query, source, file_name, doc_id, root):
     with closing(connect()) as db:
         rows = db.execute("""SELECT doc_id,file_name,path,page,chunk_text,vector
             FROM passages JOIN docs ON docs.id=passages.doc_id
@@ -101,6 +120,19 @@ def ask(query, source, file_name=None, doc_id=None, *, root=None):
     if source == "gdrive":
         rows = [r for r in rows if not (r[2].lower().endswith(".docx")
                 and (r[2][:-5], r[4]) in native)]
+    # Exact identifiers must outrank nearby table rows with similar language.
+    grades = re.findall(r"\bG(\d+)\b", query, re.I)
+    tiers = re.findall(r"\btier[ -]*(\d+)\b", query, re.I)
+    exact_row = None
+    if len(grades) == len(tiers) == 1:
+        # Require a complete row so an overlap boundary cannot drop a value.
+        label = rf"\bG{grades[0]}, Tier {tiers[0]}:"
+        values = r" Hotel INR \d+, Meals INR \d+, Local travel INR \d+"
+        if any(re.search(r"\bG\d+, Tier \d+:" + values, r[4]) for r in rows):
+            exact_row = re.compile(label + values)
+            rows = [r for r in rows if exact_row.search(r[4])]
+            if not rows:
+                return REFUSE
     matrix = np.stack([np.frombuffer(row[-1], dtype="float32") for row in rows])
     index = faiss.IndexFlatIP(matrix.shape[1])
     index.add(matrix)
@@ -119,6 +151,12 @@ def ask(query, source, file_name=None, doc_id=None, *, root=None):
     if not ranked:
         return REFUSE
     hits = [hit for value,hit in ranked[:4] if value >= ranked[0][0] - 0.085]
+    if exact_row:
+        unique = {}
+        for hit in hits:
+            text = exact_row.search(hit["chunk_text"]).group()
+            unique.setdefault((hit["doc_id"], text), dict(hit, chunk_text=text))
+        hits = list(unique.values())
     context = "\n\n".join(f"[{h['file_name']}] {h['chunk_text']}" for h in hits)
     answer = ollama.generate(query, context)
     if not answer or "UNKNOWN" in answer.upper():

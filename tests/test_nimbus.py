@@ -128,3 +128,23 @@ class PipelineTests(unittest.TestCase):
             db.execute("INSERT INTO passages SELECT 'word',page,chunk_text,vector FROM passages")
         self.assertEqual(store.ask("Delivery", "gdrive")["sources"], ["Policy"])
         self.assertEqual(store.ask("Delivery", "gdrive", "Policy.docx")["sources"], ["Policy.docx"])
+
+    def test_table_citation_contains_only_requested_row(self):
+        line = "G7, Tier 2: Hotel INR 6400, Meals INR 1400, Local travel INR 900"
+        (self.folder / "rates.txt").write_text("G7, Tier 1: Hotel INR 6650 " + line)
+        store.sync(Local(self.folder))
+        result = store.ask("Hotel for G7 in tier 2?", "local")
+        self.assertEqual([h["chunk_text"] for h in result["evidence"]], [line])
+        self.assertEqual(store.ask("Hotel for G70 in tier 2?", "local"), store.REFUSE)
+        self.generate.assert_called_once()
+
+    def test_compound_question_preserves_filter_and_deduplicates(self):
+        for name in ["a.txt", "b.txt"]:
+            (self.folder / name).write_text("Delivery on Tuesday")
+        store.sync(Local(self.folder))
+        self.generate.side_effect = ["Tuesday", "Wednesday"]
+        result = store.ask("When is delivery and when is pickup?", "local", "a.txt")
+        self.assertEqual(result["sources"], ["a.txt"])
+        self.assertEqual(len(result["evidence"]), 1)
+        self.assertIn("Tuesday", result["answer"])
+        self.assertIn("Wednesday", result["answer"])
