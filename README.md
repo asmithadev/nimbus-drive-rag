@@ -2,6 +2,12 @@
 
 Ask questions across a Google Drive folder using FastAPI, FAISS and local Ollama models. Every supported answer includes filenames and the passages supplied to the model. The Drive connector only reads files. A separate local adapter runs the same pipeline on the supplied fictional Nimbus Retail dataset.
 
+## Demo
+
+**[Watch the 2:03 captioned video](https://raw.githubusercontent.com/asmithadev/nimbus-drive-rag/main/demo/Nimbus.mp4)** · [Open MP4 on GitHub](demo/Nimbus.mp4)
+
+The recording uses the local Nimbus fixture. It shows background indexing, skipped files, cited answers from multiple formats, a filename filter and a refusal. The final sync replaces a refund policy, renames a security procedure and removes a leave document. The original sample stays intact.
+
 ## Install
 
 Use Python 3.12 and [Ollama](https://ollama.com/). Run Ollama Desktop or start `ollama serve` in another terminal.
@@ -36,6 +42,25 @@ For a local demo, extract the provided nimbus_sample_data.zip in the repository 
 ```sh
 NIMBUS_LOCAL="$PWD/nimbus_sample_data/drive_upload" python -m uvicorn api.main:app --host 127.0.0.1 --port 8130
 ```
+
+## Browser interface
+
+Open [Nimbus](http://127.0.0.1:8130/), confirm the source label and choose **Sync documents**. Ask a question, optionally limit it to an exact filename, then expand a source to read its passage. The decimal beside a source is its cosine similarity, not a probability.
+
+The UI calls POST /sync-jobs for an asynchronous background sync and polls GET /status for progress. One background job runs at a time per process. Status is held in memory. Search continues against the last committed snapshot while a new one is prepared. An altered source root cannot query the previous folder's snapshot.
+
+## Docker Desktop
+
+Start Ollama on the host and download both models first. For the local fixture, run the following from the checkout with port 8130 free.
+
+```sh
+docker build -t nimbus .
+docker run --rm -p 127.0.0.1:8130:8130 \
+  -e NIMBUS_LOCAL=/sample -v "$PWD/nimbus_sample_data/drive_upload:/sample:ro" \
+  -v nimbus-index:/srv/data nimbus
+```
+
+The container defaults to http://host.docker.internal:11434. Set OLLAMA_URL to another trusted model server if needed. For Drive, replace the sample mount and NIMBUS_LOCAL with a read-only key mount, GOOGLE_APPLICATION_CREDENTIALS pointing to its in-container path and DRIVE_FOLDER_ID. Use a separate volume for each folder.
 
 ## Try the API
 
@@ -84,8 +109,12 @@ Unit tests simulate Drive pagination, native export, incomplete listings, cache 
 
 Local run: eight documents, 39 passages, five explained skips, 13 unchanged files on repeat sync, 14/14 question checks passed. These checks use selected answer phrases and filenames. They do not measure general accuracy or validate Google credentials.
 
+## Live Drive check
+
+After configuring a dedicated Drive folder with the original sample data and at least one native Google Doc, run `unset NIMBUS_LOCAL` followed by `python verify_drive.py`. This read-only check uses a temporary SQLite database, validates native export, checks a second sync and asks a refund question with Drive citations. It requires authorized Google access. The local evaluation and video do not exercise the live Google API.
+
 ## Boundaries
 
 This is a local single-user prototype. Bind to loopback only. There is no per-user authorization. Folder-name exclusions are an extra safeguard and cannot enforce access control. Use a dedicated shared folder and service account. Sync before querying after changing folders or permissions. One database serves one corpus. Previously indexed text stays on disk until replaced or removed. Use a separate working directory for each trust boundary.
 
-Scans require OCR before ingestion. The upload limit is 12 MiB per file and PDFs are limited to 250 pages. The sync runs synchronously and rebuilds the in-memory FAISS index per question, suitable for small folders. Native document export is subject to Drive limits. Text filters cannot prevent every malicious instruction. Check source passages before relying on answers.
+Scans require OCR before ingestion. The upload limit is 12 MiB per file and PDFs are limited to 250 pages. POST /sync-drive waits for completion. The query path rebuilds the in-memory FAISS index per question, suitable for small folders. Native document export is subject to Drive limits. Text filters cannot prevent every malicious instruction. Check source passages before relying on answers.
