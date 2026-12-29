@@ -107,3 +107,11 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(state["state"], "failed")
         self.assertNotIn("secret details", str(state))
         self.assertEqual(self.client.post('/sync-jobs').status_code, 202)
+
+    def test_changed_root_cannot_read_previous_folder(self):
+        (self.folder / "schedule.txt").write_text("Delivery on Tuesday")
+        self.client.post("/sync-drive").raise_for_status()
+        with patch.dict("os.environ", NIMBUS_LOCAL=str(self.folder.parent)):
+            response = self.client.post("/ask", json={"query":"Delivery schedule"})
+            self.assertEqual(response.json(), store.REFUSE)
+        self.generate.assert_not_called()

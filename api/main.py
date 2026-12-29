@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from threading import Lock
 from fastapi import BackgroundTasks
 from fastapi.responses import FileResponse
@@ -32,15 +33,17 @@ def sync_drive():
 @app.post("/ask")
 def question(body: Question):
     try:
-        return ask(body.query, "local" if os.getenv("NIMBUS_LOCAL") else "gdrive",
-                   body.file_name, body.doc_id)
+        local = os.getenv("NIMBUS_LOCAL")
+        root = str(Path(local).resolve()) if local else os.getenv("DRIVE_FOLDER_ID", "")
+        return ask(body.query, "local" if local else "gdrive",
+                   body.file_name, body.doc_id, root=root)
     except httpx.HTTPError:
         raise HTTPException(503, "Check Ollama and installed models.") from None
 
 
 @app.get("/")
 def home():
-    return FileResponse("web/index.html")
+    return FileResponse(Path(__file__).resolve().parents[1] / "web" / "index.html")
 
 
 @app.get("/status")

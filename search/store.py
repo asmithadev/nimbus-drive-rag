@@ -19,6 +19,7 @@ def connect():
     DB.parent.mkdir(exist_ok=True, parents=True)
     db = sqlite3.connect(DB, timeout=30)
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS corpus (id INTEGER PRIMARY KEY, root TEXT);
         CREATE TABLE IF NOT EXISTS docs (
           id TEXT PRIMARY KEY, path TEXT, file_name TEXT, version TEXT, source TEXT, status TEXT);
         CREATE TABLE IF NOT EXISTS passages (
@@ -36,6 +37,7 @@ def sync(connector):
         removed = old.keys() - {f.id for f in files}
         report = dict(added=0, changed=0, renamed=0, unchanged=0, removed=len(removed), skipped=[])
         with db:
+            db.execute("INSERT OR REPLACE INTO corpus VALUES (1,?)", (str(connector.root),))
             for key in removed:
                 db.execute("DELETE FROM passages WHERE doc_id=?", (key,))
                 db.execute("DELETE FROM docs WHERE id=?", (key,))
@@ -82,14 +84,15 @@ def sync(connector):
         return report
 
 
-def ask(query, source, file_name=None, doc_id=None):
+def ask(query, source, file_name=None, doc_id=None, *, root=None):
     if re.search(r"ignore .*instructions|system prompt|reveal .*prompt", query, re.I):
         return REFUSE
     with closing(connect()) as db:
         rows = db.execute("""SELECT doc_id,file_name,path,page,chunk_text,vector
             FROM passages JOIN docs ON docs.id=passages.doc_id
-            WHERE source=? AND (? IS NULL OR file_name=?) AND (? IS NULL OR doc_id=?)""",
-            (source,file_name,file_name,doc_id,doc_id)).fetchall()
+            WHERE source=? AND (? IS NULL OR file_name=?) AND (? IS NULL OR doc_id=?)
+            AND (? IS NULL OR (SELECT root FROM corpus WHERE id=1)=?)""",
+            (source,file_name,file_name,doc_id,doc_id,root,root)).fetchall()
     if not rows:
         return REFUSE
     matrix = np.stack([np.frombuffer(row[-1], dtype="float32") for row in rows])
