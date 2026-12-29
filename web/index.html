@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nimbus · Document search</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6fa;font:16px/1.55 -apple-system,BlinkMacSystemFont,sans-serif;color:#172442}
+header{background:#122343;color:white}nav,main{max-width:1210px;margin:auto;padding:0 4%}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}nav{height:76px}nav strong{font-size:25px;letter-spacing:-1px}nav a{color:#d7e3ff;font-size:14px}nav span{color:#a4e5cd;margin-right:10px}
+main{display:grid;grid-template-columns:300px 1fr;gap:40px;padding-top:45px;padding-bottom:48px}aside,article,form{background:white;border:1px solid #dce2ef;border-radius:18px;padding:24px}aside{align-self:start}small{font-size:12px;letter-spacing:1.5px;font-weight:650;color:#476398}h1{font-size:38px;line-height:1.2;margin:10px 0 24px;letter-spacing:-1.4px}h2{font-size:21px;letter-spacing:-.5px;margin:8px 0}p{margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}button,input,textarea{font:inherit;color:inherit;border:0}button{background:#254ebb;color:white;font-weight:600;cursor:pointer;padding:11px 20px;border-radius:10px}button:hover{filter:brightness(.92)}button:disabled{opacity:.6;cursor:wait}aside button{width:100%;margin:14px 0}textarea{width:100%;font-size:20px;resize:vertical;min-height:62px}input{font-size:14px;background:#f3f5fa;padding:10px;border-radius:8px;min-width:0;flex:1}#tips{display:flex;flex-wrap:wrap;gap:9px;margin:18px 0}#tips button{background:#e7ecf8;color:#254885;font-size:14px;padding:8px 14px;border-radius:20px}details,#report,#msg,footer{font-size:14px;color:#536486;overflow-wrap:anywhere}summary{color:#254ebb;cursor:pointer;font-weight:600;margin-top:12px}article{margin-top:18px;border-top:4px solid #438874}article>p{font-size:18px}#report b{display:block;color:#172442;font-size:17px;margin-top:10px}#report{border-top:1px solid #dae1ee;padding-top:10px}footer{margin-top:24px}section{min-width:0}#msg{color:#9c4114}
+@media(max-width:780px){main{grid-template-columns:1fr;gap:20px;padding-top:20px}h1{font-size:30px}aside,form,article{padding:16px}.row{flex-wrap:wrap}nav{height:62px}}
+</style>
+<header><nav><strong><span>◒</span>Nimbus</strong><a href="/docs">API documentation ↗</a></nav></header>
+<main><aside><small>DATA SOURCE</small><h2 id="mode">Connecting…</h2><button id="sync">Sync documents</button><div id="report" role="status">Sync to load the latest files.</div></aside>
+<section><small>DOCUMENT Q&amp;A</small><h1>Ask your documents</h1>
+<form><textarea id="q" rows="2" required maxlength="800" placeholder="What is our refund policy?" aria-label="Question"></textarea><div class="row"><input id="filter" aria-label="Exact filename" placeholder="Filter by filename (optional)"><button id="ask">Ask →</button></div></form>
+<div id="tips"></div><div id="msg" role="status"></div><div id="result" aria-live="polite"></div>
+<footer>Answers use retrieved passages. Open a source to verify the details.</footer></section></main>
+<script>
+const $=id=>document.getElementById(id);
+function add(parent,tag,text){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
+async function request(path,opts){const r=await fetch(path,opts);const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Check your input and retry.');return d}
+function fail(e){$('msg').textContent=e.message;$('sync').disabled=false}
+async function refresh(){
+ const d=await request('/status');
+ $('mode').textContent=d.source==='local'?'Local sample folder':'Google Drive';
+ $('sync').disabled=d.state==='running';
+ if(d.state==='running'){$('report').textContent='Indexing documents…';setTimeout(()=>refresh().catch(fail),600)}
+ if(d.state==='failed')$('report').textContent=d.detail;
+ if(d.report){
+ const r=d.report,b=$('report');b.replaceChildren();
+ add(b,'small','SYNC COMPLETE');add(b,'b',r.indexed+' files · '+r.chunks+' passages');
+ add(b,'p',r.added+' new · '+r.unchanged+' unchanged');
+ add(b,'p',r.changed+' updated · '+r.renamed+' renamed · '+r.removed+' removed');
+ const list=add(b,'details','');add(list,'summary',r.skipped.length+' skipped files');
+ for(const f of r.skipped)add(list,'p',f.path.split('/').pop()+' — '+f.reason.replace('_',' '));
+ }}
+$('sync').onclick=async()=>{try{$('sync').disabled=true;$('result').replaceChildren();$('msg').textContent='';await request('/sync-jobs',{method:'POST'});await refresh()}catch(e){fail(e)}};
+for(const [label,text] of [['Refunds','What is our refund policy?'],['Travel limits','What is the hotel limit for grade G7 in a Tier 2 city?'],['Security','What does SOP-SEC-014 cover?'],['Leave','How many earned leaves does an intern get?']])add($('tips'),'button',label).onclick=()=>{$('q').value=text;$('filter').value='';$('q').focus()};
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();if($('ask').disabled)return;
+ const query=$('q').value.trim();if(!query)return;
+ $('ask').disabled=true;$('msg').textContent='Searching documents…';$('result').replaceChildren();
+ try{const d=await request('/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,file_name:$('filter').value.trim()||null})});
+ const a=add($('result'),'article','');add(a,'small',d.sources.length?'ANSWER':'INSUFFICIENT EVIDENCE');add(a,'p',d.answer);
+ for(const h of d.evidence){const s=add(a,'details','');add(s,'summary',h.path+' · '+(/\.pdf$/i.test(h.path)?'page '+h.page:'text')+' · '+h.score.toFixed(3));add(s,'p',h.chunk_text)}
+ $('msg').textContent=''}catch(err){fail(err)}finally{$('ask').disabled=false}};
+refresh().catch(fail);
+</script></html>

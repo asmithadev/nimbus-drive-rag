@@ -1,4 +1,7 @@
 import os
+from threading import Lock
+from fastapi import BackgroundTasks
+from fastapi.responses import FileResponse
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 import httpx
@@ -33,3 +36,38 @@ def question(body: Question):
                    body.file_name, body.doc_id)
     except httpx.HTTPError:
         raise HTTPException(503, "Check Ollama and installed models.") from None
+
+
+@app.get("/")
+def home():
+    return FileResponse("web/index.html")
+
+
+@app.get("/status")
+def status():
+    return {"source": "local" if os.getenv("NIMBUS_LOCAL") else "gdrive", **job}
+
+
+
+job = {"state": "idle"}
+gate = Lock()
+
+
+def run_sync():
+    global job
+    try:
+        job = {"state": "complete", "report": sync_drive()}
+    except HTTPException as exc:
+        job = {"state": "failed", "detail": exc.detail}
+    finally:
+        gate.release()
+
+
+@app.post("/sync-jobs", status_code=202)
+def start_sync(tasks: BackgroundTasks):
+    global job
+    if not gate.acquire(blocking=False):
+        raise HTTPException(409, "A sync is already running.")
+    job = {"state": "running"}
+    tasks.add_task(run_sync)
+    return job
