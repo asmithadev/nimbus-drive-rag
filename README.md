@@ -4,6 +4,25 @@ Ask questions across a Google Drive folder using FastAPI, FAISS and local Ollama
 
 ## Demo
 
+**[Watch the live Google Drive demo (2:14)](https://raw.githubusercontent.com/asmithadev/nimbus-drive-rag/main/demo/Nimbus-Drive.mp4)** · [Open on GitHub](demo/Nimbus-Drive.mp4)
+
+This recording uses a private Google Drive folder and a read-only service account. Watch a full sync, PDF and native Google Docs citations, a filename filter, a restricted-data refusal and a repeat sync. All examples use fictional data.
+
+### Verification results
+
+| Check | Observed result |
+| --- | --- |
+| Live Drive sync | 15 eligible files, 10 indexed, 41 passages, 5 explained skips |
+| Native Google Docs | Both policy documents exported, including the leave table |
+| Repeated sync | 13 unchanged and 2 updated in the video. A later sync reused all 15 records. |
+| Live sample questions | 11/11 passed, including three refusals |
+| Local change simulation | 14/14 checks passed, including edit, rename and deletion |
+| Automated tests | 10 passed |
+
+The live folder retains the two Word originals alongside their native conversions. When the name, folder and passage text match, search prefers the native document. An explicit filename filter still permits the Word version. The five skipped inputs were a locked PDF, a corrupt PDF, an image-only PDF, an empty text file and a PNG. Archive and Restricted folders are excluded before download.
+
+### Additional demo · incremental changes
+
 **[Watch the 2:03 captioned video](https://raw.githubusercontent.com/asmithadev/nimbus-drive-rag/main/demo/Nimbus.mp4)** · [Open MP4 on GitHub](demo/Nimbus.mp4)
 
 The recording uses the local Nimbus fixture. It shows background indexing, skipped files, cited answers from multiple formats, a filename filter and a refusal. The final sync replaces a refund policy, renames a security procedure and removes a leave document. The original sample stays intact.
@@ -25,7 +44,7 @@ ollama pull llama3.2:3b
 ## Connect a Drive folder
 
 1. Enable Google Drive API in a Google Cloud project. Create a dedicated service account and store its JSON key outside the checkout. Keep the key private.
-2. Share only the intended test folder with the service account's client email as Viewer. For the sample, upload the contents of drive_upload with the folder hierarchy intact. Convert the two DOCX files to Google Docs to exercise native export. Keep only one copy of each policy in the test folder.
+2. Share only the intended test folder with the service account's client email as Viewer. For the sample, upload the contents of drive_upload with the folder hierarchy intact. Convert the two DOCX files to Google Docs to exercise native export. Keep the native names Compliance_Policy and Leave_Policy. Retaining the original DOCX copies is optional.
 3. Copy the ID after /folders/ from the shared folder URL. Start the single-worker server with the following environment.
 
 ```sh
@@ -111,7 +130,7 @@ Local run: eight documents, 39 passages, five explained skips, 13 unchanged file
 
 ## Live Drive check
 
-After configuring a dedicated Drive folder with the original sample data and at least one native Google Doc, run `unset NIMBUS_LOCAL` followed by `python verify_drive.py`. This read-only check uses a temporary SQLite database, validates native export, checks a second sync and asks a refund question with Drive citations. It requires authorized Google access. The local evaluation and video do not exercise the live Google API.
+After configuring a dedicated Drive folder with the original sample data and at least one native Google Doc, run `unset NIMBUS_LOCAL` followed by `python verify_drive.py`. This read-only check uses a temporary SQLite database, validates native export, checks a second sync and asks a refund question with Drive citations. It requires authorized Google access. To reproduce the live question checks, start the Drive server, sync the original sample folder, then run `python check_live.py` from another terminal in the same environment. Use `--port` if running on a different local port. The check validates answer phrases, expected source names, Drive origin and empty citations for unsupported requests. The sample results describe this fixture only.
 
 ## Boundaries
 
